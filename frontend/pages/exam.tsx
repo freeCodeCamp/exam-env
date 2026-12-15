@@ -50,6 +50,10 @@ export function Exam() {
     queryKey: ["exam", examId],
     // TODO: If page is "reloaded" once an exam has ended, this could error with "User has completed exam too recently to retake."
     queryFn: () => getGeneratedExam(examId),
+    // The attempt seeds this page's state once, on mount. A cached copy from an
+    // earlier visit would seed a stale attempt (answers, start time), and the
+    // fresh response would then be ignored - so never keep it past unmount.
+    gcTime: 0,
     retry: retryTransientApiError,
     refetchOnWindowFocus: false,
   });
