@@ -109,12 +109,16 @@ jobs:
         with:
           targets: ${{ matrix.target || '' }}
 
-      # Non-release artifacts are thrown away, so skip debug info: it is a large
-      # share of dev-profile compile and link time, and of the cache size.
-      # Release candidates keep it for Sentry symbolication.
-      - name: skip debug info (non-release)
+      # Non-release artifacts are thrown away, so skip work only shipped builds need:
+      # - Rust debug info: a large share of dev-profile compile and link time,
+      #   and of the cache size. Release candidates keep it for Sentry.
+      # - AppImage copyright files: linuxdeploy runs a dpkg lookup for each of
+      #   several hundred libraries, about 2 minutes per Linux job.
+      - name: skip release-only work (non-release)
         if: inputs.release_id == ''
-        run: echo "CARGO_PROFILE_DEV_DEBUG=0" >> $GITHUB_ENV
+        run: |
+          echo "CARGO_PROFILE_DEV_DEBUG=0" >> $GITHUB_ENV
+          echo "DISABLE_COPYRIGHT_FILES_DEPLOYMENT=1" >> $GITHUB_ENV
         shell: bash
 
       # Only main saves, so pull requests cannot write a cache other pull
@@ -186,7 +190,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/relic"
           curl -sSfL "https://github.com/sassoftware/relic/releases/download/${RELIC_VERSION}/relic-windows-amd64.exe" -o "$RUNNER_TEMP/relic/relic.exe"
           echo "${RELIC_SHA256}  $RUNNER_TEMP/relic/relic.exe" | sha256sum --check
-          echo "$RUNNER_TEMP/relic" >> $GITHUB_PATH
+          cygpath -w "$RUNNER_TEMP/relic" >> $GITHUB_PATH
 
       # Provides `keychain`, used only by the release certificate step below.
       - name: install codemagic cli tools (macos)
