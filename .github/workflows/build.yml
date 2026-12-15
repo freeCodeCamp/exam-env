@@ -118,6 +118,10 @@ jobs:
           echo "PKG_CONFIG_ALLOW_CROSS=1" >> $GITHUB_ENV
           echo "PKG_CONFIG_PATH=/usr/lib/i386-linux-gnu/pkgconfig" >> $GITHUB_ENV
           echo "PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig" >> $GITHUB_ENV
+          # linuxdeploy-plugin-gtk derives the GTK lib dir from the host multiarch
+          # (x86_64), so i386 GTK paths are not remapped into the AppDir and
+          # bundling fails writing immodules.cache. Point it at the target libs.
+          echo "LD_GTK_LIBRARY_PATH=/usr/lib/i386-linux-gnu" >> $GITHUB_ENV
 
       - name: install frontend dependencies
         run: bun install && bun run prisma generate
