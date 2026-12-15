@@ -35,8 +35,19 @@ export function AudioPlayer({ fullQuestion }: AudioPlayerProps) {
   const [duration, setDuration] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
 
+  const audioUrl = fullQuestion.audio?.url;
+  const questionId = fullQuestion.id;
+  const questionSetId = fullQuestion.questionSet.id;
+
+  // Keyed on the question and its audio, not the `fullQuestion` object: the
+  // object is rebuilt whenever the exam query's data changes (e.g. after a
+  // submission), which must not stop playback and refetch the same audio.
   useEffect(() => {
-    const audioUrl = fullQuestion.audio?.url;
+    // Do not show the previous question's player state while this one loads.
+    setIsPlaying(false);
+    setProgress(0);
+    setDuration(0);
+
     if (!audioUrl) return;
 
     // Each load owns its context. A load superseded by a newer question (or by
@@ -77,10 +88,7 @@ export function AudioPlayer({ fullQuestion }: AudioPlayerProps) {
         // A superseded load fails once its context is closed - not a problem.
         if (cancelled) return;
         if (e instanceof Error) {
-          logger.warn(e.message, {
-            questionSetId: fullQuestion.questionSet.id,
-            questionId: fullQuestion.id,
-          });
+          logger.warn(e.message, { questionSetId, questionId });
         }
       } finally {
         if (!cancelled) setIsLoading(false);
@@ -104,7 +112,7 @@ export function AudioPlayer({ fullQuestion }: AudioPlayerProps) {
         cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, [fullQuestion]);
+  }, [audioUrl, questionId, questionSetId]);
 
   const stopAudio = () => {
     if (sourceRef.current) {
