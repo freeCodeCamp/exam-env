@@ -122,6 +122,10 @@ jobs:
           # (x86_64), so i386 GTK paths are not remapped into the AppDir and
           # bundling fails writing immodules.cache. Point it at the target libs.
           echo "LD_GTK_LIBRARY_PATH=/usr/lib/i386-linux-gnu" >> $GITHUB_ENV
+          # Likewise linuxdeploy-plugin-gstreamer picks its plugin dirs from
+          # `uname -m` (x86_64), feeding 64-bit plugins to the i386 linuxdeploy.
+          echo "GSTREAMER_PLUGINS_DIR=/usr/lib/i386-linux-gnu/gstreamer-1.0" >> $GITHUB_ENV
+          echo "GSTREAMER_HELPERS_DIR=/usr/lib/i386-linux-gnu/gstreamer1.0/gstreamer-1.0" >> $GITHUB_ENV
 
       - name: install frontend dependencies
         run: bun install && bun run prisma generate
