@@ -2,6 +2,11 @@ name: "build"
 
 on:
   pull_request:
+  # Builds on main exist to seed the Rust cache: caches saved by a pull request
+  # are visible only to that pull request, caches saved on main to all of them.
+  push:
+    branches:
+      - main
   workflow_call:
     inputs:
       environment:
@@ -19,6 +24,13 @@ on:
         type: string
         required: false
         default: ""
+
+# A new push to a pull request (or main) cancels its superseded build, which
+# would otherwise hold seven runners. Release builds (workflow_call, which sets
+# inputs.environment) each get a unique group and are never cancelled.
+concurrency:
+  group: ${{ inputs.environment == '' && format('build-{0}', github.ref) || format('build-{0}', github.run_id) }}
+  cancel-in-progress: ${{ inputs.environment == '' }}
 
 jobs:
   build-tauri:
@@ -97,9 +109,35 @@ jobs:
         with:
           targets: ${{ matrix.target || '' }}
 
+      # Non-release artifacts are thrown away, so skip work only shipped builds need:
+      # - Rust debug info: a large share of dev-profile compile and link time,
+      #   and of the cache size. Release candidates keep it for Sentry.
+      # - AppImage copyright files: linuxdeploy runs a dpkg lookup for each of
+      #   several hundred libraries, about 2 minutes per Linux job.
+      - name: skip release-only work (non-release)
+        if: inputs.release_id == ''
+        run: |
+          echo "CARGO_PROFILE_DEV_DEBUG=0" >> $GITHUB_ENV
+          echo "DISABLE_COPYRIGHT_FILES_DEPLOYMENT=1" >> $GITHUB_ENV
+        shell: bash
+
+      # Only main saves, so pull requests cannot write a cache other pull
+      # requests restore. Release builds do not use the cache at all.
+      - name: cache rust build
+        if: inputs.release_id == ''
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.platform }}-${{ matrix.target || 'host' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: install dependencies (ubuntu only)
         if: matrix.platform == 'ubuntu-22.04' || matrix.platform == 'ubuntu-22.04-arm'
         run: |
+          # Register i386 before the only `apt-get update`, so the i686 job
+          # does not need a second one.
+          if [ "${{ matrix.target }}" = "i686-unknown-linux-gnu" ]; then
+            sudo dpkg --add-architecture i386
+          fi
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
@@ -110,8 +148,6 @@ jobs:
       - name: install 32-bit dependencies (ubuntu i686 only)
         if: matrix.platform == 'ubuntu-22.04' && matrix.target == 'i686-unknown-linux-gnu'
         run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update
           sudo apt-get install -y gcc-multilib g++-multilib
           sudo apt-get install -y libwebkit2gtk-4.1-dev:i386 librsvg2-dev:i386
           sudo apt-get install -y libgtk-3-dev:i386 libssl-dev:i386
@@ -139,19 +175,26 @@ jobs:
         if: matrix.platform == 'windows-latest'
         run: New-Item -Name ".env" -ItemType File
 
-      - name: install Go stable (windows)
-        if: matrix.platform == 'windows-latest'
-        uses: actions/setup-go@v6
-        with:
-          go-version: "stable"
-
+      # relic is the signCommand in tauri.conf.json, so only signed (release)
+      # builds need it. The pinned prebuilt binary replaces `go install`,
+      # which compiled relic from source on every run.
       - name: install relic (windows)
-        if: matrix.platform == 'windows-latest'
+        if: matrix.platform == 'windows-latest' && inputs.release_id != ''
+        env:
+          # To update: bump the version, then take the sha256 from
+          # `gh api repos/sassoftware/relic/releases/tags/<version>` (assets[].digest).
+          RELIC_VERSION: "v8.3.1"
+          RELIC_SHA256: "5b1dc3778e57eb45c61b2e294b884a5d3d85d080c5732dd436d3265b045490c0"
+        shell: bash
         run: |
-          go install github.com/sassoftware/relic/v8@latest
+          mkdir -p "$RUNNER_TEMP/relic"
+          curl -sSfL "https://github.com/sassoftware/relic/releases/download/${RELIC_VERSION}/relic-windows-amd64.exe" -o "$RUNNER_TEMP/relic/relic.exe"
+          echo "${RELIC_SHA256}  $RUNNER_TEMP/relic/relic.exe" | sha256sum --check
+          cygpath -w "$RUNNER_TEMP/relic" >> $GITHUB_PATH
 
+      # Provides `keychain`, used only by the release certificate step below.
       - name: install codemagic cli tools (macos)
-        if: matrix.platform == 'macos-latest'
+        if: matrix.platform == 'macos-latest' && inputs.release_id != ''
         run: pip3 install codemagic-cli-tools --break-system-packages
 
       - name: install apple certificates and provisioning profiles (macos)
