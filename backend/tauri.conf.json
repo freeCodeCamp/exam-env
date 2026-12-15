@@ -46,6 +46,9 @@
     "resources": [],
     "targets": "all",
     "windows": {
+      "nsis": {
+        "installerHooks": "installer-hooks.nsh"
+      },
       "signCommand": "relic sign --file %1 --key azure --config relic.conf"
     },
     "linux": {

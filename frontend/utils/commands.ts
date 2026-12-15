@@ -8,7 +8,7 @@ export async function restartApp() {
 }
 
 export type DownloadProgress =
-  | { event: "Started"; data: { contentLength?: number } }
+  | { event: "Started"; data: { contentLength: number | null } }
   | { event: "Progress"; data: { chunkLength: number } }
   | { event: "Finished" };
 
@@ -21,10 +21,26 @@ export type DownloadProgress =
  */
 export async function downloadAndInstallUpdate(
   rid: number,
-  onProgress: (progress: DownloadProgress) => void,
+  onProgress: (percent: number | undefined) => void,
 ) {
+  let downloaded = 0;
+  let total: number | null = null;
   const channel = new Channel<DownloadProgress>();
-  channel.onmessage = onProgress;
+  onProgress(undefined);
+  channel.onmessage = (event) => {
+    switch (event.event) {
+      case "Started":
+        total = event.data.contentLength;
+        break;
+      case "Progress":
+        downloaded += event.data.chunkLength;
+        if (total) onProgress(Math.min(100, (downloaded / total) * 100));
+        break;
+      case "Finished":
+        onProgress(100);
+        break;
+    }
+  };
 
   await invoke("download_and_install", { rid, onProgress: channel });
 }

@@ -53,7 +53,7 @@ function SplashParents({ children }: { children: ReactNode }) {
 }
 
 export function Splashscreen() {
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState<number>();
   const navigate = useNavigate();
 
   const updateMutation = useMutation({
@@ -80,26 +80,8 @@ export function Splashscreen() {
     mutationKey: ["downloadAndInstall", [update]],
     retry: false,
     mutationFn: async () => {
-      let downloaded = 0;
-      let contentLength: number | undefined = 0;
-
       logUsage("update.download_started", { version: update!.version });
-      await downloadAndInstallUpdate(update!.rid, (event) => {
-        switch (event.event) {
-          case "Started":
-            contentLength = event.data.contentLength;
-            console.debug(`Started downloading ${contentLength} bytes`);
-            break;
-          case "Progress":
-            downloaded += event.data.chunkLength;
-            const progress = (downloaded / contentLength!) * 100;
-            setProgress(progress); // Update progress bar
-            break;
-          case "Finished":
-            setProgress(100); // Set progress to 100% when done
-            break;
-        }
-      });
+      await downloadAndInstallUpdate(update!.rid, setProgress);
 
       console.debug("Update installed");
       logUsage("update.installed", { version: update!.version });
@@ -204,7 +186,11 @@ export function Splashscreen() {
           Downloading update (version {update.version}). App will restart when
           finished.
         </ListItem>
-        <Progress hasStripe value={progress} />
+        <Progress
+          hasStripe
+          value={progress}
+          isIndeterminate={progress === undefined}
+        />
         <ListItem display="flex" alignItems="center">
           <ListIcon marginTop="2px" />
           Check device compatibility
