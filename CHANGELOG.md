@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.2](https://github.com/freeCodeCamp/exam-env/compare/production/2.2.1...production/2.2.2) (2026-12-15)
+
+
+### 🐛 Bug Fixes
+
+* **.github:** create release tag for draft production releases ([#155](https://github.com/freeCodeCamp/exam-env/issues/155)) ([6b94e03](https://github.com/freeCodeCamp/exam-env/commit/6b94e030460e3d2250760c59d586ec6905db06d1))
+
 ## [2.2.1](https://github.com/freeCodeCamp/exam-env/compare/production/2.2.0...production/2.2.1) (2026-12-15)
 
 
