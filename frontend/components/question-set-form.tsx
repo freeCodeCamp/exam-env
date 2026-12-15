@@ -100,7 +100,7 @@ export function QuestionSetForm({
       {!!fullQuestion.audio?.url && (
         <Box mb={"2em"} mt={"2em"}>
           <Text>Please listen to the following audio fragment:</Text>
-          {/* NOTE: `fullQuestion` is passed to cause the whole component to rerender - correctly resetting the audio */}
+          {/* NOTE: The player resets and reloads when the question (or its audio) changes */}
           <AudioPlayer fullQuestion={fullQuestion} />
           {fullQuestion.audio.captions && (
             <details style={{ cursor: "pointer" }} onToggle={captionsToggled}>

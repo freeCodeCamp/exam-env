@@ -35,25 +35,42 @@ export function AudioPlayer({ fullQuestion }: AudioPlayerProps) {
   const [duration, setDuration] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
 
+  const audioUrl = fullQuestion.audio?.url;
+  const questionId = fullQuestion.id;
+  const questionSetId = fullQuestion.questionSet.id;
+
+  // Keyed on the question and its audio, not the `fullQuestion` object: the
+  // object is rebuilt whenever the exam query's data changes (e.g. after a
+  // submission), which must not stop playback and refetch the same audio.
   useEffect(() => {
-    const audioUrl = fullQuestion.audio?.url;
+    // Do not show the previous question's player state while this one loads.
+    setIsPlaying(false);
+    setProgress(0);
+    setDuration(0);
+
     if (!audioUrl) return;
+
+    // Each load owns its context. A load superseded by a newer question (or by
+    // unmount) keeps running after cleanup, so it must not touch shared state:
+    // reading `audioCtxRef` after an await would find null (unmounted) or the
+    // next question's context, and a late finish would install this question's
+    // audio as the next question's buffer.
+    let cancelled = false;
+    const audioCtx = new (window.AudioContext ||
+      (window as any).webkitAudioContext)();
+    audioCtxRef.current = audioCtx;
 
     const loadAudio = async () => {
       setIsLoading(true);
       try {
-        if (!audioCtxRef.current) {
-          audioCtxRef.current = new (window.AudioContext ||
-            (window as any).webkitAudioContext)();
-        }
-
         const fragment = parseMediaFragment(audioUrl);
 
         const response = await httpFetch(audioUrl);
         const arrayBuffer = await response.arrayBuffer();
+        if (cancelled) return;
 
-        const audioBuffer =
-          await audioCtxRef.current.decodeAudioData(arrayBuffer);
+        const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+        if (cancelled) return;
         bufferRef.current = audioBuffer;
 
         const totalBufferDuration = audioBuffer.duration;
@@ -68,32 +85,34 @@ export function AudioPlayer({ fullQuestion }: AudioPlayerProps) {
         setProgress(0);
         pausedAtRef.current = 0;
       } catch (e) {
+        // A superseded load fails once its context is closed - not a problem.
+        if (cancelled) return;
         if (e instanceof Error) {
-          logger.warn(e.message, {
-            questionSetId: fullQuestion.questionSet.id,
-            questionId: fullQuestion.id,
-          });
+          logger.warn(e.message, { questionSetId, questionId });
         }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
 
     loadAudio();
 
     return () => {
+      cancelled = true;
       stopAudio();
-      if (audioCtxRef.current) {
-        audioCtxRef.current.close();
+      // `close` rejects if the context is already closed; nothing to do then.
+      audioCtx.close().catch(() => {});
+      if (audioCtxRef.current === audioCtx) {
         audioCtxRef.current = null;
       }
+      bufferRef.current = null;
       startTimeRef.current = 0;
       pausedAtRef.current = 0;
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, [fullQuestion]);
+  }, [audioUrl, questionId, questionSetId]);
 
   const stopAudio = () => {
     if (sourceRef.current) {
@@ -115,7 +134,7 @@ export function AudioPlayer({ fullQuestion }: AudioPlayerProps) {
 
     // ensure context is running (browsers suspend it sometimes)
     if (audioCtxRef.current.state === "suspended") {
-      audioCtxRef.current.resume();
+      audioCtxRef.current.resume().catch(() => {});
     }
 
     const { start: fragmentStart, duration: fragmentDuration } =
