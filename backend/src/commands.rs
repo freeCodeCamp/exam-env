@@ -140,11 +140,32 @@ pub async fn check<R: Runtime>(
 /// Progress of [`download_and_install`], mirroring the shape the updater plugin's
 /// JS API used to emit so the frontend can render the same progress bar.
 #[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase", tag = "event", content = "data")]
+#[serde(rename_all_fields = "camelCase", tag = "event", content = "data")]
 pub enum DownloadProgress {
     Started { content_length: Option<u64> },
     Progress { chunk_length: usize },
     Finished,
+}
+
+#[test]
+fn download_progress_matches_frontend_events() {
+    use serde_json::{json, to_value};
+
+    assert_eq!(
+        to_value(DownloadProgress::Started {
+            content_length: Some(100),
+        })
+        .unwrap(),
+        json!({"event": "Started", "data": {"contentLength": 100}})
+    );
+    assert_eq!(
+        to_value(DownloadProgress::Progress { chunk_length: 25 }).unwrap(),
+        json!({"event": "Progress", "data": {"chunkLength": 25}})
+    );
+    assert_eq!(
+        to_value(DownloadProgress::Finished).unwrap(),
+        json!({"event": "Finished"})
+    );
 }
 
 /// Downloads and installs the update found by [`check`].

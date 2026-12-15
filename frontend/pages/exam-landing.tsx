@@ -33,7 +33,7 @@ import { logUsage, trackAction } from "../utils/telemetry";
 
 export function ExamLanding() {
   const [hasAgreed, setHasAgreed] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState<number>();
   const navigate = useNavigate();
 
   const { examId } = ExamLandingRoute.useParams();
@@ -63,28 +63,10 @@ export function ExamLanding() {
     mutationKey: ["downloadAndInstall", [updateMutation.data]],
     retry: false,
     mutationFn: async () => {
-      let downloaded = 0;
-      let contentLength: number | undefined = 0;
-
       logUsage("update.download_started", {
         version: updateMutation.data!.version,
       });
-      await downloadAndInstallUpdate(updateMutation.data!.rid, (event) => {
-        switch (event.event) {
-          case "Started":
-            contentLength = event.data.contentLength;
-            console.debug(`Started downloading ${contentLength} bytes`);
-            break;
-          case "Progress":
-            downloaded += event.data.chunkLength;
-            const progress = (downloaded / contentLength!) * 100;
-            setProgress(progress); // Update progress bar
-            break;
-          case "Finished":
-            setProgress(100); // Set progress to 100% when done
-            break;
-        }
-      });
+      await downloadAndInstallUpdate(updateMutation.data!.rid, setProgress);
 
       console.debug("Update installed");
       logUsage("update.installed", { version: updateMutation.data!.version });
@@ -245,6 +227,7 @@ export function ExamLanding() {
                 <Progress
                   hasStripe
                   value={progress}
+                  isIndeterminate={progress === undefined}
                   aria-label="Download progress"
                 />
               </Box>
