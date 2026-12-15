@@ -1,6 +1,11 @@
 import { useCallback, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { verifyToken } from "../utils/fetch";
 import {
@@ -25,7 +30,30 @@ function tokenUserId(token: string): string | undefined {
   }
 }
 
+// Queries whose data does not depend on who is signed in. Every other query
+// (exams, attempts, the generated exam) belongs to the user who fetched it.
+const USER_AGNOSTIC_QUERY_KEYS = new Set([
+  "authorizationToken",
+  "compatabilityCheck",
+]);
+
+/**
+ * Drop every cached query that belongs to the previously signed in user.
+ *
+ * Query keys are not scoped by user, so without this, a second user logging in
+ * on the same machine is served the first user's cached exams, attempts and
+ * generated exam - including their in-progress answers and start time.
+ */
+function removeUserQueries(queryClient: QueryClient) {
+  queryClient.removeQueries({
+    predicate: (query) =>
+      !USER_AGNOSTIC_QUERY_KEYS.has(String(query.queryKey[0])),
+  });
+}
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
+  const queryClient = useQueryClient();
+
   // Memoize queryFn to prevent infinite re-fetching
   const tokenQueryFn = useCallback(async () => {
     const token = await invoke<null | string>("get_authorization_token");
@@ -69,6 +97,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     },
     onSuccess() {
       logUsage("auth.login_success");
+      // Login is the only way a (new) user is signed in, so it is where any
+      // previous user's data is discarded. Nothing user-scoped is mounted on the
+      // login page, so no query refetches with the wrong token as a result.
+      removeUserQueries(queryClient);
       // Invalidate and refetch the token query to update context
       token.refetch();
     },
