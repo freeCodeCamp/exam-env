@@ -218,17 +218,45 @@ pub async fn download_and_install<R: Runtime>(
         )
         .await
         .map_err(|e| {
-            error!(error = ?e, %host, %version, "failed to download and install update");
+            let rate_limited = is_rate_limited(&e);
+            error!(error = ?e, %host, %version, rate_limited, "failed to download and install update");
             Error::new(
                 ErrorKind::Request,
                 format!("failed to download and install update {version} from {host}: {e}"),
-                "Unable to download the latest update",
+                if rate_limited {
+                    "Too many update downloads have come from your network recently. Wait about an hour, then select Retry."
+                } else {
+                    "Unable to download the latest update"
+                },
             )
             .adopt_last_event_id()
         })?;
 
     info!(%version, "update installed");
     Ok(())
+}
+
+/// Whether the update host refused the download because of a rate limit.
+///
+/// GitHub answers an exhausted rate limit with 403 or 429. The updater plugin
+/// reports a non-success status only as text in [`tauri_plugin_updater::Error::Network`].
+fn is_rate_limited(e: &tauri_plugin_updater::Error) -> bool {
+    matches!(
+        e,
+        tauri_plugin_updater::Error::Network(msg)
+            if msg.contains("status: 403") || msg.contains("status: 429")
+    )
+}
+
+#[test]
+fn rate_limit_statuses_are_detected() {
+    use tauri_plugin_updater::Error::Network;
+
+    let status = |s: &str| Network(format!("Download request failed with status: {s}"));
+    assert!(is_rate_limited(&status("403 Forbidden")));
+    assert!(is_rate_limited(&status("429 Too Many Requests")));
+    assert!(!is_rate_limited(&status("404 Not Found")));
+    assert!(!is_rate_limited(&status("500 Internal Server Error")));
 }
 
 #[tracing::instrument]
