@@ -50,7 +50,9 @@ const DROP_MESSAGE_SIGNATURES = [
 export function initSentry() {
   init({
     dsn: __SENTRY_DSN__,
-    release: __APP_VERSION__,
+    // `exam-env@<version>`, the name the Rust SDK reports under, so frontend
+    // and backend events of one version land in one release.
+    release: __SENTRY_RELEASE__,
     environment: __ENVIRONMENT__,
     // Performance tracing. browserTracingIntegration is on by default and
     // captures pageload/navigation; our custom spans (utils/fetch.ts) cover the
@@ -63,7 +65,11 @@ export function initSentry() {
     // replay whenever an error is reported.
     replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 1.0,
-    integrations: [
+    // The backend owns release-health sessions (one per app process). The
+    // default BrowserSession integration would add one per route change, under
+    // the same release.
+    integrations: (defaults) => [
+      ...defaults.filter((i) => i.name !== "BrowserSession"),
       replayIntegration({
         maskAllText: false,
         blockAllMedia: false,

@@ -21,11 +21,15 @@ pub struct SentryState {
 fn main() {
     let sentry_dsn = dotenvy_macro::dotenv!("SENTRY_DSN");
     let guard = if valid_sentry_dsn(sentry_dsn) {
-        // NOTE: Events are only emitted, once the guard goes out of scope (on app close).
-        // TODO: Might look into forcing some/all events to emit: https://docs.rs/sentry/latest/sentry/trait.Transport.html
+        // NOTE: tauri leaves through `process::exit`, so this guard is never
+        //       dropped. Whatever must reach Sentry on the way out is flushed
+        //       by `utils::end_sentry_session`.
         Some(sentry::init((
             sentry_dsn,
             sentry::ClientOptions {
+                // `exam-env@<version>`. The frontend (`utils/sentry.ts`) and
+                // the vite plugin use the same name, so a version is one
+                // release in Sentry, not three.
                 release: sentry::release_name!(),
                 environment: Some(utils::ENVIRONMENT.into()),
                 enable_logs: true,
@@ -33,7 +37,9 @@ fn main() {
                 // stacktrace of their own; attach the capture-site stack so
                 // they are locatable once debug files are uploaded in CI.
                 attach_stacktrace: true,
-                // Release health: crash-free sessions/users per release.
+                // Release health: one session per app process, ended by
+                // `utils::end_sentry_session`. The backend owns sessions; the
+                // frontend tracks none, or each launch would count twice.
                 auto_session_tracking: true,
                 // Performance monitoring: emit transactions/spans for the
                 // `#[tracing::instrument]`-ed commands so command latency and
@@ -92,7 +98,7 @@ fn main() {
         "Start: {sentry_release_name}"
     );
 
-    let run_result = tauri::Builder::default()
+    let build_result = tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
         // Ensure only one window of the app may be open at a time.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -173,26 +179,38 @@ fn main() {
 
             Ok(())
         })
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!());
 
-    if let Err(e) = run_result {
-        // A missing/broken WebView2 runtime means no window can ever appear,
-        // so remediation guidance has to be a native dialog.
-        #[cfg(windows)]
-        {
-            let message = e.to_string();
-            if message.contains("failed to create webview")
-                || message.contains("webview runtime")
+    let app = match build_result {
+        Ok(app) => app,
+        Err(e) => {
+            // A missing/broken WebView2 runtime means no window can ever appear,
+            // so remediation guidance has to be a native dialog.
+            #[cfg(windows)]
             {
-                show_webview_unavailable_dialog(&message);
+                let message = e.to_string();
+                if message.contains("failed to create webview")
+                    || message.contains("webview runtime")
+                {
+                    show_webview_unavailable_dialog(&message);
+                }
             }
-        }
 
-        // Panic (matching the previous `.expect`) so the Sentry panic
-        // integration captures the failure and the client guard flushes
-        // during unwind.
-        panic!("error while running tauri application: {e:?}");
-    }
+            // Panic (matching the previous `.expect`) so the Sentry panic
+            // integration captures the failure and the client guard flushes
+            // during unwind.
+            panic!("error while running tauri application: {e:?}");
+        }
+    };
+
+    app.run(|_app, event| {
+        // Every orderly exit passes through here, restarts included
+        // (`commands::restart_app`). Updater installs on Windows exit from
+        // the plugin instead; see `commands::try_update_url`.
+        if let tauri::RunEvent::Exit = event {
+            utils::end_sentry_session();
+        }
+    });
 }
 
 /// Shown when the webview cannot be created (missing/broken WebView2
