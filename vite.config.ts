@@ -9,6 +9,12 @@ export default defineConfig(async ({ mode }) => {
 
   assertEnvVars(env);
 
+  // Matches `sentry::release_name!()` in the backend (`<crate>@<version>`).
+  const sentryRelease = `exam-env@${env.npm_package_version}`;
+  // Set by build.yml for builds that ship (release id given). Other builds
+  // still upload sourcemaps, but create no release.
+  const isReleaseBuild = env.SENTRY_RELEASE_BUILD === "true";
+
   return {
     srcDir: "frontend",
     build: {
@@ -29,6 +35,16 @@ export default defineConfig(async ({ mode }) => {
         org: "freecodecamp",
         project: "exam-env",
         disable: env.ENVIRONMENT === "development",
+        release: {
+          name: sentryRelease,
+          create: isReleaseBuild,
+          // Finalized when it ships, by release-please.yml.
+          finalize: false,
+          setCommits: isReleaseBuild
+            ? { auto: true, ignoreMissing: true }
+            : false,
+          deploy: false,
+        },
         sourcemaps: {
           filesToDeleteAfterUpload: ["./dist/**/*.map"],
         },
@@ -51,6 +67,7 @@ export default defineConfig(async ({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(env.npm_package_version),
       __SENTRY_DSN__: JSON.stringify(env.SENTRY_DSN),
+      __SENTRY_RELEASE__: JSON.stringify(sentryRelease),
       __FREECODECAMP_API__: JSON.stringify(env.FREECODECAMP_API),
       __ENVIRONMENT__: JSON.stringify(env.ENVIRONMENT),
       __SUPABASE_URL__: JSON.stringify(env.SUPABASE_URL),

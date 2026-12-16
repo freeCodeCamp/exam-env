@@ -9,6 +9,22 @@ pub fn valid_sentry_dsn(url: &str) -> bool {
     url.parse::<Dsn>().is_ok()
 }
 
+/// Ends the release-health session and sends what is still queued.
+///
+/// Call on every way out of the process. tauri exits through `process::exit`,
+/// which never drops the client guard, so without this a session that saw no
+/// error never reaches Sentry and the release shows no adoption.
+///
+/// Uses the main hub: the session lives on its scope, and the caller may be on
+/// any thread.
+pub fn end_sentry_session() {
+    let hub = sentry::Hub::main();
+    hub.end_session();
+    if let Some(client) = hub.client() {
+        client.flush(Some(std::time::Duration::from_secs(2)));
+    }
+}
+
 /// No signature verification: the token is only used as an identifier here,
 /// never as proof of authorization.
 pub fn token_user_id(authorization_token: &str) -> Option<String> {

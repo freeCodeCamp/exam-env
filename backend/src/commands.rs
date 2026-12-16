@@ -35,7 +35,9 @@ pub fn remove_authorization_token() -> Result<(), Error> {
 #[tracing::instrument(skip(app))]
 #[tauri::command]
 pub fn restart_app(app: AppHandle) {
-    app.restart()
+    // Not `restart`: from the main thread (where sync commands run) it exits
+    // without emitting `RunEvent::Exit`, so the Sentry session is never ended.
+    app.request_restart()
 }
 
 /// Records the id of the frontend's session replay, so backend errors captured
@@ -385,6 +387,15 @@ async fn try_update_url<R: Runtime>(
     }
 
     let host = update_url.host_str().unwrap_or("unknown").to_string();
+
+    // On Windows the installer exits the process straight away, skipping
+    // `RunEvent::Exit`. This replaces the plugin's own hook, so keep its
+    // `cleanup_before_exit`.
+    let exit_app = app.clone();
+    update_builder = update_builder.on_before_exit(move || {
+        exit_app.cleanup_before_exit();
+        crate::utils::end_sentry_session();
+    });
 
     update_builder
         .endpoints(vec![update_url])

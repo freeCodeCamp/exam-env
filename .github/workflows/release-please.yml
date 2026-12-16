@@ -100,3 +100,18 @@ jobs:
             })
 
             console.log(`Successfully triggered r2 upload for production release`)
+
+      # Marks the release as released in Sentry and records the deploy, so
+      # release health has a release date and an environment to compare
+      # against. The build already created the release with its commits.
+      - name: finalize sentry release
+        uses: getsentry/action-release@v3
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: freecodecamp
+          SENTRY_PROJECT: exam-env
+        with:
+          release: exam-env@${{ needs.release-please.outputs.version }}
+          environment: production
+          set_commits: skip
+          finalize: true
