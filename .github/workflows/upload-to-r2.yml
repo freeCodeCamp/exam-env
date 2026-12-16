@@ -68,6 +68,69 @@ jobs:
           echo "${GH_RELEASE_TO_R2_SHA256}  bin/gh-release-to-r2" | sha256sum --check
           chmod +x bin/gh-release-to-r2
           echo "$PWD/bin" >> $GITHUB_PATH
+
+      # tauri-action builds into a draft release, which has no public download
+      # links yet, so it points latest.json at REST API asset urls
+      # (api.github.com/.../releases/assets/<id>). Unauthenticated API requests
+      # are limited to 60 an hour per IP, so clients behind a shared IP (labs,
+      # VPNs) fail to download the update with 403. Point each platform at the
+      # release's public download link instead, which is valid once the release
+      # is published below.
+      - name: rewrite latest.json download urls
+        uses: actions/github-script@v9
+        env:
+          RELEASE_ID: ${{ inputs.release_id }}
+        with:
+          script: |
+            const { owner, repo } = context.repo
+            const release_id = parseInt(process.env.RELEASE_ID, 10)
+            const { data: release } = await github.rest.repos.getRelease({ owner, repo, release_id })
+
+            const latest = release.assets.find(a => a.name === 'latest.json')
+            if (!latest) {
+              core.setFailed('no latest.json asset in release')
+              return
+            }
+
+            const { data: raw } = await github.rest.repos.getReleaseAsset({
+              owner,
+              repo,
+              asset_id: latest.id,
+              headers: { accept: 'application/octet-stream' }
+            })
+            const json = JSON.parse(Buffer.from(raw).toString('utf8'))
+
+            const tagPath = release.tag_name.split('/').map(encodeURIComponent).join('/')
+            const names = new Map(release.assets.map(a => [String(a.id), a.name]))
+            for (const [platform, entry] of Object.entries(json.platforms)) {
+              const id = entry.url.match(/\/releases\/assets\/(\d+)$/)?.[1]
+              if (!id) {
+                console.log(`${platform}: keeping ${entry.url}`)
+                continue
+              }
+              const name = names.get(id)
+              if (!name) {
+                core.setFailed(`${platform}: no asset with id ${id} in release`)
+                return
+              }
+              entry.url = `https://github.com/${owner}/${repo}/releases/download/${tagPath}/${encodeURIComponent(name)}`
+              console.log(`${platform}: ${entry.url}`)
+            }
+
+            const data = JSON.stringify(json, null, 2)
+            await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: latest.id })
+            await github.rest.repos.uploadReleaseAsset({
+              owner,
+              repo,
+              release_id,
+              name: 'latest.json',
+              data,
+              headers: {
+                'content-type': 'application/json',
+                'content-length': Buffer.byteLength(data)
+              }
+            })
+
       - name: run sync bin
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
