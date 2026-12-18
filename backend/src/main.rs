@@ -10,6 +10,7 @@ use utils::valid_sentry_dsn;
 
 mod commands;
 mod error;
+mod main_window;
 mod secret;
 mod sentry_filter;
 mod utils;
@@ -126,6 +127,12 @@ fn main() {
         ])
         .manage(sentry_state)
         .setup(|app| {
+            // `"create": false` in tauri.conf.json: a window tauri builds from
+            // the config panics when its webview fails.
+            if !main_window::create(app) {
+                return Ok(());
+            }
+
             // Deep Link for app is registered during runtime as well as install,
             // because this is the only way to use deep links during development.
             // Deep-link registration can fail on minimal Linux environments that
@@ -167,7 +174,7 @@ fn main() {
             // In debug builds, allow window content to be visible
             #[cfg(debug_assertions)]
             {
-                let window = app.get_webview_window("main").unwrap();
+                let window = app.get_webview_window(main_window::LABEL).unwrap();
                 window.set_content_protected(false)?;
             }
 
@@ -175,39 +182,12 @@ fn main() {
         })
         .run(tauri::generate_context!());
 
+    // Only `Builder::build` errors reach here. Webview failures happen in
+    // setup and are handled by `main_window::create`.
     if let Err(e) = run_result {
-        // A missing/broken WebView2 runtime means no window can ever appear,
-        // so remediation guidance has to be a native dialog.
-        #[cfg(windows)]
-        {
-            let message = e.to_string();
-            if message.contains("failed to create webview")
-                || message.contains("webview runtime")
-            {
-                show_webview_unavailable_dialog(&message);
-            }
-        }
-
         // Panic (matching the previous `.expect`) so the Sentry panic
         // integration captures the failure and the client guard flushes
         // during unwind.
         panic!("error while running tauri application: {e:?}");
     }
-}
-
-/// Shown when the webview cannot be created (missing/broken WebView2
-/// runtime, unwritable data folder, ...). Uses a plain Win32 dialog because
-/// no webview UI is available at this point.
-#[cfg(windows)]
-fn show_webview_unavailable_dialog(detail: &str) {
-    rfd::MessageDialog::new()
-        .set_level(rfd::MessageLevel::Error)
-        .set_title("freeCodeCamp Exam Environment")
-        .set_description(format!(
-            "The app could not start its browser window (Microsoft Edge WebView2).\n\n\
-             Repairing or reinstalling the WebView2 Runtime usually fixes this:\n\
-             https://developer.microsoft.com/microsoft-edge/webview2/\n\n\
-             Details: {detail}"
-        ))
-        .show();
 }
