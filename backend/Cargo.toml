@@ -41,5 +41,6 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-updater = "2.14.1"
 
 [target.'cfg(windows)'.dependencies]
-# Native message box for when the webview itself cannot be created.
-rfd = "0.16"
+# Native message box for when the webview itself cannot be created. Same
+# version and features as tauri-plugin-dialog, so one copy is built.
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }

@@ -14,7 +14,8 @@
         "label": "main",
         "fullscreen": false,
         "contentProtected": true,
-        "maximized": true
+        "maximized": true,
+        "create": false
       }
     ],
     "macOSPrivateApi": true,
